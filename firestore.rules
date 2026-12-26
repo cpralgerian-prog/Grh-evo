@@ -1,0 +1,443 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global safety net: default deny everything
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ------------------------------------------------------------------
+    // Reusable zero-trust primitives (Phase 3 + Red Team hardened)
+    // ------------------------------------------------------------------
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidWilayaCode(code) {
+      return code is string && code.size() == 2 && code.matches('^(0[1-9]|[1-4][0-9]|5[0-8])$');
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isHrDirector() {
+      return isVerified() && (
+        request.auth.token.email.lower() == 'cpralgerian@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function hasRoleDoc() {
+      return isVerified() && exists(/databases/$(database)/documents/userRoles/$(request.auth.uid));
+    }
+
+    function myRoleDoc() {
+      return get(/databases/$(database)/documents/userRoles/$(request.auth.uid)).data;
+    }
+
+    function isActiveWilayaDirectorFor(code) {
+      return isValidWilayaCode(code)
+        && hasRoleDoc()
+        && myRoleDoc().role == 'upw_director'
+        && myRoleDoc().wilayaCode == code
+        && exists(/databases/$(database)/documents/wilayaConfigs/$(code))
+        && get(/databases/$(database)/documents/wilayaConfigs/$(code)).data.active == true
+        && get(/databases/$(database)/documents/wilayaConfigs/$(code)).data.assignedEmail.size() >= 3
+        && get(/databases/$(database)/documents/wilayaConfigs/$(code)).data.assignedEmail.lower() == request.auth.token.email.lower();
+    }
+
+    // Request-constant lookup helper safe for Firestore static `allow list` query planner
+    function isActiveWilayaListForResource() {
+      return hasRoleDoc()
+        && myRoleDoc().role == 'upw_director'
+        && existing().wilayaCode == myRoleDoc().wilayaCode
+        && exists(/databases/$(database)/documents/wilayaConfigs/$(myRoleDoc().wilayaCode))
+        && get(/databases/$(database)/documents/wilayaConfigs/$(myRoleDoc().wilayaCode)).data.active == true
+        && get(/databases/$(database)/documents/wilayaConfigs/$(myRoleDoc().wilayaCode)).data.assignedEmail.size() >= 3
+        && get(/databases/$(database)/documents/wilayaConfigs/$(myRoleDoc().wilayaCode)).data.assignedEmail.lower() == request.auth.token.email.lower();
+    }
+
+    function isActiveMember() {
+      return isHrDirector() || (hasRoleDoc() && isActiveWilayaDirectorFor(myRoleDoc().wilayaCode));
+    }
+
+    function isValidStringRange(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isValidScoresMap(scores) {
+      return scores is map
+        && scores.keys().hasAll(['discipline', 'customerService', 'financialAccuracy', 'digitalServices', 'securityCompliance', 'teamwork'])
+        && scores.keys().hasOnly(['discipline', 'customerService', 'financialAccuracy', 'digitalServices', 'securityCompliance', 'teamwork'])
+        && scores.discipline is number && scores.discipline >= 0 && scores.discipline <= 20
+        && scores.customerService is number && scores.customerService >= 0 && scores.customerService <= 20
+        && scores.financialAccuracy is number && scores.financialAccuracy >= 0 && scores.financialAccuracy <= 20
+        && scores.digitalServices is number && scores.digitalServices >= 0 && scores.digitalServices <= 20
+        && scores.securityCompliance is number && scores.securityCompliance >= 0 && scores.securityCompliance <= 20
+        && scores.teamwork is number && scores.teamwork >= 0 && scores.teamwork <= 20;
+    }
+
+    // ------------------------------------------------------------------
+    // Entity validation blueprints
+    // ------------------------------------------------------------------
+    function isValidAdmin(data) {
+      return isValidId(data.uid)
+        && isValidStringRange(data.email, 3, 200)
+        && data.grantedAt is timestamp;
+    }
+
+    function isValidWilayaConfig(data, code) {
+      return data.wilayaCode == code
+        && isValidWilayaCode(data.wilayaCode)
+        && isValidStringRange(data.wilayaName, 2, 80)
+        && isValidStringRange(data.username, 3, 40)
+        && data.username.matches('^[a-zA-Z0-9._\\-]+$')
+        && data.assignedEmail is string && data.assignedEmail.size() <= 200
+        && data.active is bool
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUserRole(data, uid) {
+      return data.uid == uid
+        && isValidId(data.uid)
+        && isValidStringRange(data.email, 3, 200)
+        && data.role in ['upw_director', 'inspector']
+        && isValidWilayaCode(data.wilayaCode)
+        && isValidStringRange(data.displayName, 1, 120)
+        && data.claimedAt is timestamp;
+    }
+
+    function isValidCustomOffice(data) {
+      return isValidWilayaCode(data.wilayaCode)
+        && isValidStringRange(data.name, 2, 120)
+        && isValidStringRange(data.code, 2, 40)
+        && data.type in ['مديرية ولائية', 'قباضة رئيسية', 'مكتب مركزي', 'مكتب فرعي', 'مركز فرز وتوزيع']
+        && isValidStringRange(data.createdBy, 1, 128)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidEmployee(data) {
+      return isValidStringRange(data.fullName, 2, 120)
+        && isValidStringRange(data.matricule, 2, 40)
+        && isValidStringRange(data.role, 2, 60)
+        && isValidStringRange(data.office, 2, 120)
+        && isValidStringRange(data.wilaya, 2, 80)
+        && isValidWilayaCode(data.wilayaCode)
+        && (!('directorate' in data) || isValidStringRange(data.directorate, 0, 140))
+        && isValidStringRange(data.hireDate, 4, 20)
+        && isValidStringRange(data.createdBy, 1, 128)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidEvaluation(data) {
+      return isValidId(data.employeeId)
+        && isValidWilayaCode(data.wilayaCode)
+        && isValidStringRange(data.period, 2, 80)
+        && isValidStringRange(data.date, 4, 20)
+        && isValidStringRange(data.evaluator, 2, 120)
+        && isValidScoresMap(data.scores)
+        && data.totalScore is number && data.totalScore >= 0 && data.totalScore <= 20
+        && isValidStringRange(data.notes, 0, 600)
+        && isValidStringRange(data.createdBy, 1, 128)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidCourse(data) {
+      return isValidStringRange(data.title, 2, 160)
+        && isValidStringRange(data.category, 2, 80)
+        && data.durationHours is number && data.durationHours >= 1 && data.durationHours <= 500
+        && isValidStringRange(data.instructor, 2, 120)
+        && isValidStringRange(data.description, 0, 600)
+        && (!('linkedCriterion' in data) || isValidStringRange(data.linkedCriterion, 0, 40))
+        && isValidStringRange(data.createdBy, 1, 128)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidEnrollment(data) {
+      return isValidId(data.courseId)
+        && isValidId(data.employeeId)
+        && isValidWilayaCode(data.wilayaCode)
+        && data.status in ['مسجل', 'قيد التكوين', 'مكتمل']
+        && isValidStringRange(data.enrolledDate, 4, 20)
+        && (!('completedDate' in data) || isValidStringRange(data.completedDate, 0, 20))
+        && (!('examScore' in data) || (data.examScore is number && data.examScore >= 0 && data.examScore <= 20))
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidDispatch(data) {
+      return isValidStringRange(data.trackingCode, 2, 40)
+        && data.type in ['بريد عادي', 'بريد مسجل', 'طرد بريدي', 'إرسالية سريعة EMS', 'إرسالية إدارية / مالية']
+        && isValidWilayaCode(data.originWilayaCode)
+        && isValidStringRange(data.originOffice, 2, 120)
+        && isValidWilayaCode(data.destWilayaCode)
+        && isValidStringRange(data.destOffice, 2, 120)
+        && data.involvedWilayas is list
+        && data.involvedWilayas.size() >= 1 && data.involvedWilayas.size() <= 2
+        && data.involvedWilayas[0] is string
+        && data.involvedWilayas.hasAll([data.originWilayaCode, data.destWilayaCode])
+        && data.involvedWilayas.hasOnly([data.originWilayaCode, data.destWilayaCode])
+        && isValidStringRange(data.dispatchedDate, 4, 20)
+        && data.maxDurationDays is number && data.maxDurationDays >= 1 && data.maxDurationDays <= 180
+        && (!('deliveredDate' in data) || isValidStringRange(data.deliveredDate, 0, 20))
+        && data.status in ['قيد الإرسال', 'مستلمة', 'مؤكدة التسليم']
+        && isValidStringRange(data.notes, 0, 500)
+        && isValidStringRange(data.createdBy, 1, 128)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAuditLog(data) {
+      return isValidStringRange(data.timestamp, 4, 32)
+        && isValidId(data.actorUid)
+        && data.actorRole in ['hr_director', 'upw_director', 'inspector']
+        && isValidStringRange(data.actorLabel, 1, 160)
+        && isValidStringRange(data.action, 1, 120)
+        && isValidStringRange(data.details, 0, 500)
+        && data.severity in ['info', 'warning']
+        && data.createdAt is timestamp;
+    }
+
+    function isValidPermissionsConfig(data) {
+      return data.permissions is map
+        && data.permissions.keys().hasAll(['hr_director', 'upw_director', 'inspector'])
+        && data.permissions.keys().hasOnly(['hr_director', 'upw_director', 'inspector'])
+        && data.updatedAt is timestamp;
+    }
+
+    // ------------------------------------------------------------------
+    // Collection rules (every path in firebase-blueprint.json)
+    // ------------------------------------------------------------------
+
+    // Secondary HR Director UID list
+    match /admins/{uid} {
+      allow get: if isValidId(uid) && isVerified() && (request.auth.uid == uid || isHrDirector());
+      allow list: if isHrDirector();
+      allow create: if isValidId(uid) && isHrDirector()
+        && isValidAdmin(incoming())
+        && incoming().keys().hasAll(['uid', 'email', 'grantedAt'])
+        && incoming().keys().hasOnly(['uid', 'email', 'grantedAt'])
+        && incoming().grantedAt == request.time;
+      allow update: if false;
+      allow delete: if isValidId(uid) && isHrDirector();
+    }
+
+    // 58 Wilaya remote activation configs
+    match /wilayaConfigs/{wilayaCode} {
+      allow get: if isValidWilayaCode(wilayaCode) && isVerified() && (
+        isHrDirector() ||
+        (existing().assignedEmail.size() >= 3 && existing().assignedEmail.lower() == request.auth.token.email.lower())
+      );
+      allow list: if isHrDirector();
+      allow create: if isValidWilayaCode(wilayaCode) && isHrDirector()
+        && isValidWilayaConfig(incoming(), wilayaCode)
+        && incoming().keys().hasAll(['wilayaCode', 'wilayaName', 'username', 'assignedEmail', 'active', 'updatedAt'])
+        && incoming().keys().hasOnly(['wilayaCode', 'wilayaName', 'username', 'assignedEmail', 'active', 'updatedAt'])
+        && incoming().updatedAt == request.time;
+      allow update: if isValidWilayaCode(wilayaCode) && isHrDirector()
+        && isValidWilayaConfig(incoming(), wilayaCode)
+        && incoming().diff(existing()).affectedKeys().hasOnly(['wilayaName', 'username', 'assignedEmail', 'active', 'updatedAt'])
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidWilayaCode(wilayaCode) && isHrDirector();
+    }
+
+    // Authenticated user -> wilaya role binding (claim flow)
+    match /userRoles/{uid} {
+      allow get: if isValidId(uid) && isVerified() && (request.auth.uid == uid || isHrDirector());
+      allow list: if isHrDirector();
+      allow create: if isValidId(uid) && isVerified()
+        && isValidUserRole(incoming(), uid)
+        && incoming().keys().hasAll(['uid', 'email', 'role', 'wilayaCode', 'displayName', 'claimedAt'])
+        && incoming().keys().hasOnly(['uid', 'email', 'role', 'wilayaCode', 'displayName', 'claimedAt'])
+        && incoming().claimedAt == request.time
+        && (
+          isHrDirector() ||
+          (
+            request.auth.uid == uid
+            && incoming().role == 'upw_director'
+            && incoming().email.lower() == request.auth.token.email.lower()
+            && exists(/databases/$(database)/documents/wilayaConfigs/$(incoming().wilayaCode))
+            && get(/databases/$(database)/documents/wilayaConfigs/$(incoming().wilayaCode)).data.active == true
+            && get(/databases/$(database)/documents/wilayaConfigs/$(incoming().wilayaCode)).data.assignedEmail.size() >= 3
+            && get(/databases/$(database)/documents/wilayaConfigs/$(incoming().wilayaCode)).data.assignedEmail.lower() == request.auth.token.email.lower()
+          )
+        );
+      allow update: if isValidId(uid) && isHrDirector()
+        && isValidUserRole(incoming(), uid)
+        && incoming().diff(existing()).affectedKeys().hasOnly(['role', 'wilayaCode', 'displayName'])
+        && incoming().uid == existing().uid;
+      allow delete: if isValidId(uid) && isHrDirector();
+    }
+
+    // Custom postal offices
+    match /customOffices/{officeId} {
+      allow get: if isValidId(officeId) && (isHrDirector() || isActiveWilayaDirectorFor(existing().wilayaCode));
+      allow list: if isHrDirector() || isActiveWilayaListForResource();
+      allow create: if isValidId(officeId) && isHrDirector()
+        && isValidCustomOffice(incoming())
+        && incoming().keys().hasAll(['wilayaCode', 'name', 'code', 'type', 'createdBy', 'createdAt'])
+        && incoming().keys().hasOnly(['wilayaCode', 'name', 'code', 'type', 'createdBy', 'createdAt'])
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update: if isValidId(officeId) && isHrDirector()
+        && isValidCustomOffice(incoming())
+        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'code', 'type']);
+      allow delete: if isValidId(officeId) && isHrDirector();
+    }
+
+    // Employees scoped by wilayaCode
+    match /employees/{employeeId} {
+      allow get: if isValidId(employeeId) && (isHrDirector() || isActiveWilayaDirectorFor(existing().wilayaCode));
+      allow list: if isHrDirector() || isActiveWilayaListForResource();
+      allow create: if isValidId(employeeId) && isVerified()
+        && isValidEmployee(incoming())
+        && incoming().keys().hasAll(['fullName', 'matricule', 'role', 'office', 'wilaya', 'wilayaCode', 'hireDate', 'createdBy', 'updatedAt'])
+        && incoming().keys().hasOnly(['fullName', 'matricule', 'role', 'office', 'wilaya', 'wilayaCode', 'directorate', 'hireDate', 'createdBy', 'updatedAt'])
+        && incoming().createdBy == request.auth.uid
+        && incoming().updatedAt == request.time
+        && (isHrDirector() || isActiveWilayaDirectorFor(incoming().wilayaCode));
+      allow update: if isValidId(employeeId) && isVerified()
+        && isValidEmployee(incoming())
+        && incoming().createdBy == existing().createdBy
+        && incoming().updatedAt == request.time
+        && (
+          (isHrDirector() && incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'matricule', 'role', 'office', 'wilaya', 'wilayaCode', 'directorate', 'hireDate', 'updatedAt'])) ||
+          (isActiveWilayaDirectorFor(existing().wilayaCode) && incoming().wilayaCode == existing().wilayaCode && incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'matricule', 'role', 'office', 'hireDate', 'updatedAt']))
+        );
+      allow delete: if isValidId(employeeId) && isHrDirector();
+    }
+
+    // Performance evaluations scoped by wilayaCode
+    match /evaluations/{evaluationId} {
+      allow get: if isValidId(evaluationId) && (isHrDirector() || isActiveWilayaDirectorFor(existing().wilayaCode));
+      allow list: if isHrDirector() || isActiveWilayaListForResource();
+      allow create: if isValidId(evaluationId) && isVerified()
+        && isValidEvaluation(incoming())
+        && incoming().keys().hasAll(['employeeId', 'wilayaCode', 'period', 'date', 'evaluator', 'scores', 'totalScore', 'notes', 'createdBy', 'createdAt'])
+        && incoming().keys().hasOnly(['employeeId', 'wilayaCode', 'period', 'date', 'evaluator', 'scores', 'totalScore', 'notes', 'createdBy', 'createdAt'])
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && (isHrDirector() || isActiveWilayaDirectorFor(incoming().wilayaCode));
+      allow update: if isValidId(evaluationId) && isHrDirector()
+        && isValidEvaluation(incoming())
+        && incoming().createdBy == existing().createdBy
+        && incoming().diff(existing()).affectedKeys().hasOnly(['period', 'date', 'evaluator', 'scores', 'totalScore', 'notes']);
+      allow delete: if isValidId(evaluationId) && isHrDirector();
+    }
+
+    // Training courses catalog (readable by active members, managed by HR Director)
+    match /courses/{courseId} {
+      allow get: if isValidId(courseId) && isActiveMember();
+      allow list: if isActiveMember();
+      allow create: if isValidId(courseId) && isHrDirector()
+        && isValidCourse(incoming())
+        && incoming().keys().hasAll(['title', 'category', 'durationHours', 'instructor', 'description', 'createdBy', 'updatedAt'])
+        && incoming().keys().hasOnly(['title', 'category', 'durationHours', 'instructor', 'description', 'linkedCriterion', 'createdBy', 'updatedAt'])
+        && incoming().createdBy == request.auth.uid
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(courseId) && isHrDirector()
+        && isValidCourse(incoming())
+        && incoming().createdBy == existing().createdBy
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'category', 'durationHours', 'instructor', 'description', 'linkedCriterion', 'updatedAt']);
+      allow delete: if isValidId(courseId) && isHrDirector();
+    }
+
+    // Training enrollments scoped by wilayaCode
+    match /enrollments/{enrollmentId} {
+      allow get: if isValidId(enrollmentId) && (isHrDirector() || isActiveWilayaDirectorFor(existing().wilayaCode));
+      allow list: if isHrDirector() || isActiveWilayaListForResource();
+      allow create: if isValidId(enrollmentId) && isVerified()
+        && isValidEnrollment(incoming())
+        && incoming().keys().hasAll(['courseId', 'employeeId', 'wilayaCode', 'status', 'enrolledDate', 'updatedAt'])
+        && incoming().keys().hasOnly(['courseId', 'employeeId', 'wilayaCode', 'status', 'enrolledDate', 'completedDate', 'examScore', 'updatedAt'])
+        && incoming().updatedAt == request.time
+        && (isHrDirector() || isActiveWilayaDirectorFor(incoming().wilayaCode));
+      allow update: if isValidId(enrollmentId) && isVerified()
+        && isValidEnrollment(incoming())
+        && incoming().updatedAt == request.time
+        && (isHrDirector() || (isActiveWilayaDirectorFor(existing().wilayaCode) && incoming().wilayaCode == existing().wilayaCode))
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'completedDate', 'examScore', 'updatedAt']);
+      allow delete: if isValidId(enrollmentId) && isHrDirector();
+    }
+
+    // Inter-wilaya postal dispatches (visible to BOTH origin & destination wilayas)
+    match /dispatches/{dispatchId} {
+      allow get: if isValidId(dispatchId) && (
+        isHrDirector() ||
+        (hasRoleDoc() && (myRoleDoc().wilayaCode in existing().involvedWilayas) && isActiveWilayaDirectorFor(myRoleDoc().wilayaCode))
+      );
+      allow list: if isHrDirector() || (
+        hasRoleDoc()
+        && (myRoleDoc().wilayaCode in existing().involvedWilayas)
+        && isActiveWilayaDirectorFor(myRoleDoc().wilayaCode)
+      );
+      allow create: if isValidId(dispatchId) && isVerified()
+        && isValidDispatch(incoming())
+        && incoming().keys().hasAll(['trackingCode', 'type', 'originWilayaCode', 'originOffice', 'destWilayaCode', 'destOffice', 'involvedWilayas', 'dispatchedDate', 'maxDurationDays', 'status', 'notes', 'createdBy', 'updatedAt'])
+        && incoming().keys().hasOnly(['trackingCode', 'type', 'originWilayaCode', 'originOffice', 'destWilayaCode', 'destOffice', 'involvedWilayas', 'dispatchedDate', 'maxDurationDays', 'deliveredDate', 'status', 'notes', 'createdBy', 'updatedAt'])
+        && incoming().createdBy == request.auth.uid
+        && incoming().updatedAt == request.time
+        && (isHrDirector() || isActiveWilayaDirectorFor(incoming().originWilayaCode));
+      allow update: if isValidId(dispatchId) && isVerified()
+        && isValidDispatch(incoming())
+        && incoming().createdBy == existing().createdBy
+        && incoming().updatedAt == request.time
+        && (
+          (isHrDirector() && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'deliveredDate', 'notes', 'maxDurationDays', 'updatedAt'])) ||
+          (
+            existing().status != 'مؤكدة التسليم'
+            && hasRoleDoc()
+            && (myRoleDoc().wilayaCode in existing().involvedWilayas)
+            && isActiveWilayaDirectorFor(myRoleDoc().wilayaCode)
+            && incoming().status in ['مستلمة', 'مؤكدة التسليم']
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'deliveredDate', 'updatedAt'])
+          )
+        );
+      allow delete: if isValidId(dispatchId) && isHrDirector();
+    }
+
+    // Append-only audit log
+    match /auditLogs/{logId} {
+      allow get, list: if isHrDirector();
+      allow create: if isValidId(logId) && isActiveMember()
+        && isValidAuditLog(incoming())
+        && incoming().keys().hasAll(['timestamp', 'actorUid', 'actorRole', 'actorLabel', 'action', 'details', 'severity', 'createdAt'])
+        && incoming().keys().hasOnly(['timestamp', 'actorUid', 'actorRole', 'actorLabel', 'action', 'details', 'severity', 'createdAt'])
+        && incoming().actorUid == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isHrDirector();
+    }
+
+    // Permissions matrix singleton
+    match /appSettings/permissions {
+      allow get: if isActiveMember();
+      allow list: if false;
+      allow create, update: if isHrDirector()
+        && isValidPermissionsConfig(incoming())
+        && incoming().keys().hasAll(['permissions', 'updatedAt'])
+        && incoming().keys().hasOnly(['permissions', 'updatedAt'])
+        && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    // Test connection path
+    match /test/connection {
+      allow get: if true;
+      allow list, write: if false;
+    }
+  }
+}

@@ -1,0 +1,219 @@
+{
+  "entities": {
+    "AdminRecord": {
+      "title": "AdminRecord",
+      "description": "Authorized HR Director UID entry allowing full national administration.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 200 },
+        "grantedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "grantedAt"]
+    },
+    "WilayaConfig": {
+      "title": "WilayaConfig",
+      "description": "Remote activation and assigned Google email for a single Algerian wilaya directorate (01-58).",
+      "type": "object",
+      "properties": {
+        "wilayaCode": { "type": "string", "minLength": 2, "maxLength": 2, "pattern": "^(0[1-9]|[1-4][0-9]|5[0-8])$" },
+        "wilayaName": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "username": { "type": "string", "minLength": 3, "maxLength": 40, "pattern": "^[a-zA-Z0-9._\\-]+$" },
+        "assignedEmail": { "type": "string", "maxLength": 200 },
+        "active": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["wilayaCode", "wilayaName", "username", "assignedEmail", "active", "updatedAt"]
+    },
+    "UserRole": {
+      "title": "UserRole",
+      "description": "Bound role and wilaya scope for an authenticated Firebase user.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 200 },
+        "role": { "type": "string", "enum": ["upw_director", "inspector"] },
+        "wilayaCode": { "type": "string", "minLength": 2, "maxLength": 2, "pattern": "^(0[1-9]|[1-4][0-9]|5[0-8])$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "claimedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "role", "wilayaCode", "displayName", "claimedAt"]
+    },
+    "CustomOffice": {
+      "title": "CustomOffice",
+      "description": "Additional postal office added under a wilaya directorate.",
+      "type": "object",
+      "properties": {
+        "wilayaCode": { "type": "string", "minLength": 2, "maxLength": 2, "pattern": "^(0[1-9]|[1-4][0-9]|5[0-8])$" },
+        "name": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "code": { "type": "string", "minLength": 2, "maxLength": 40 },
+        "type": { "type": "string", "enum": ["مديرية ولائية", "قباضة رئيسية", "مكتب مركزي", "مكتب فرعي", "مركز فرز وتوزيع"] },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["wilayaCode", "name", "code", "type", "createdBy", "createdAt"]
+    },
+    "Employee": {
+      "title": "Employee",
+      "description": "Algérie Poste employee assigned to a wilaya and postal office.",
+      "type": "object",
+      "properties": {
+        "fullName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "matricule": { "type": "string", "minLength": 2, "maxLength": 40 },
+        "role": { "type": "string", "maxLength": 60 },
+        "office": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "wilaya": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "wilayaCode": { "type": "string", "minLength": 2, "maxLength": 2, "pattern": "^(0[1-9]|[1-4][0-9]|5[0-8])$" },
+        "directorate": { "type": "string", "maxLength": 140 },
+        "hireDate": { "type": "string", "maxLength": 20 },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["fullName", "matricule", "role", "office", "wilaya", "wilayaCode", "hireDate", "createdBy", "updatedAt"]
+    },
+    "EvaluationRecord": {
+      "title": "EvaluationRecord",
+      "description": "Weighted employee performance evaluation record (/20).",
+      "type": "object",
+      "properties": {
+        "employeeId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "wilayaCode": { "type": "string", "minLength": 2, "maxLength": 2, "pattern": "^(0[1-9]|[1-4][0-9]|5[0-8])$" },
+        "period": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "date": { "type": "string", "maxLength": 20 },
+        "evaluator": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "scores": { "type": "object" },
+        "totalScore": { "type": "number" },
+        "notes": { "type": "string", "maxLength": 600 },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["employeeId", "wilayaCode", "period", "date", "evaluator", "scores", "totalScore", "notes", "createdBy", "createdAt"]
+    },
+    "TrainingCourse": {
+      "title": "TrainingCourse",
+      "description": "National training course catalog item.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "category": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "durationHours": { "type": "number" },
+        "instructor": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "description": { "type": "string", "maxLength": 600 },
+        "linkedCriterion": { "type": "string", "maxLength": 40 },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "category", "durationHours", "instructor", "description", "createdBy", "updatedAt"]
+    },
+    "TrainingEnrollment": {
+      "title": "TrainingEnrollment",
+      "description": "Employee enrollment in a training course.",
+      "type": "object",
+      "properties": {
+        "courseId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "employeeId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "wilayaCode": { "type": "string", "minLength": 2, "maxLength": 2, "pattern": "^(0[1-9]|[1-4][0-9]|5[0-8])$" },
+        "status": { "type": "string", "enum": ["مسجل", "قيد التكوين", "مكتمل"] },
+        "enrolledDate": { "type": "string", "maxLength": 20 },
+        "completedDate": { "type": "string", "maxLength": 20 },
+        "examScore": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["courseId", "employeeId", "wilayaCode", "status", "enrolledDate", "updatedAt"]
+    },
+    "PostalDispatch": {
+      "title": "PostalDispatch",
+      "description": "Tracked inter-wilaya postal dispatch with SLA overdue detection.",
+      "type": "object",
+      "properties": {
+        "trackingCode": { "type": "string", "minLength": 2, "maxLength": 40 },
+        "type": { "type": "string", "enum": ["بريد عادي", "بريد مسجل", "طرد بريدي", "إرسالية سريعة EMS", "إرسالية إدارية / مالية"] },
+        "originWilayaCode": { "type": "string", "minLength": 2, "maxLength": 2, "pattern": "^(0[1-9]|[1-4][0-9]|5[0-8])$" },
+        "originOffice": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "destWilayaCode": { "type": "string", "minLength": 2, "maxLength": 2, "pattern": "^(0[1-9]|[1-4][0-9]|5[0-8])$" },
+        "destOffice": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "involvedWilayas": { "type": "array" },
+        "dispatchedDate": { "type": "string", "maxLength": 20 },
+        "maxDurationDays": { "type": "number" },
+        "deliveredDate": { "type": "string", "maxLength": 20 },
+        "status": { "type": "string", "enum": ["قيد الإرسال", "مستلمة", "مؤكدة التسليم"] },
+        "notes": { "type": "string", "maxLength": 500 },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["trackingCode", "type", "originWilayaCode", "originOffice", "destWilayaCode", "destOffice", "involvedWilayas", "dispatchedDate", "maxDurationDays", "status", "notes", "createdBy", "updatedAt"]
+    },
+    "AuditLogEntry": {
+      "title": "AuditLogEntry",
+      "description": "Append-only governance and security audit log entry.",
+      "type": "object",
+      "properties": {
+        "timestamp": { "type": "string", "maxLength": 32 },
+        "actorUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "actorRole": { "type": "string", "enum": ["hr_director", "upw_director", "inspector"] },
+        "actorLabel": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "action": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "details": { "type": "string", "maxLength": 500 },
+        "severity": { "type": "string", "enum": ["info", "warning"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["timestamp", "actorUid", "actorRole", "actorLabel", "action", "details", "severity", "createdAt"]
+    },
+    "PermissionsConfig": {
+      "title": "PermissionsConfig",
+      "description": "Role permissions matrix managed strictly by the HR Director.",
+      "type": "object",
+      "properties": {
+        "permissions": { "type": "object" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["permissions", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/admins/{uid}": {
+      "schema": { "$ref": "#/entities/AdminRecord" },
+      "description": "Secondary HR Director UIDs with full national access."
+    },
+    "/wilayaConfigs/{wilayaCode}": {
+      "schema": { "$ref": "#/entities/WilayaConfig" },
+      "description": "Remote activation status and assigned Google email for each of the 58 wilayas."
+    },
+    "/userRoles/{uid}": {
+      "schema": { "$ref": "#/entities/UserRole" },
+      "description": "Verified role and wilaya binding per authenticated user UID."
+    },
+    "/customOffices/{officeId}": {
+      "schema": { "$ref": "#/entities/CustomOffice" },
+      "description": "Custom postal offices added under wilaya directorates."
+    },
+    "/employees/{employeeId}": {
+      "schema": { "$ref": "#/entities/Employee" },
+      "description": "National and wilaya-scoped employee records."
+    },
+    "/evaluations/{evaluationId}": {
+      "schema": { "$ref": "#/entities/EvaluationRecord" },
+      "description": "Weighted employee performance evaluations."
+    },
+    "/courses/{courseId}": {
+      "schema": { "$ref": "#/entities/TrainingCourse" },
+      "description": "National training course catalog."
+    },
+    "/enrollments/{enrollmentId}": {
+      "schema": { "$ref": "#/entities/TrainingEnrollment" },
+      "description": "Employee training enrollments scoped by wilaya."
+    },
+    "/dispatches/{dispatchId}": {
+      "schema": { "$ref": "#/entities/PostalDispatch" },
+      "description": "Inter-wilaya postal dispatches and SLA overdue alerts."
+    },
+    "/auditLogs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLogEntry" },
+      "description": "Append-only audit and compliance event log."
+    },
+    "/appSettings/permissions": {
+      "schema": { "$ref": "#/entities/PermissionsConfig" },
+      "description": "Singleton RBAC matrix document controlled by the HR Director."
+    }
+  }
+}

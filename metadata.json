@@ -1,0 +1,6 @@
+{
+  "name": "مُثبّت سطح المكتب",
+  "description": "مشروع ويب مهيّأ للتثبيت المباشر على الحاسوب (64 بت) كتطبيق مستقل مع دعم العمل دون إنترنت وملفات التحزيم لنظام Windows.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
