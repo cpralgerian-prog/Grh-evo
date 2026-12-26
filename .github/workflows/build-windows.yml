@@ -10,7 +10,7 @@ jobs:
   build-windows-exe:
     runs-on: windows-latest
     permissions:
-      contents: read
+      contents: write
     env:
       CSC_IDENTITY_AUTO_DISCOVERY: 'false'
 
@@ -42,11 +42,31 @@ jobs:
         shell: pwsh
         run: Get-ChildItem -Path release -Filter "*.exe"
 
-      - name: Upload Windows .exe installers as artifact
+      - name: Publish direct .exe downloads to GitHub Releases
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = if ("${{ github.ref_type }}" -eq "tag") { "${{ github.ref_name }}" } else { "latest" }
+          $title = "AlgeriePoste-Eval Windows 64-bit ($tag)"
+          $notes = "Direct download links for Windows 64-bit Setup and Portable (.exe) installers. No ZIP extraction needed."
+          $exeFiles = Get-ChildItem -Path release -Filter "*.exe" | ForEach-Object { $_.FullName }
+          if (-not $exeFiles) {
+            throw "No .exe files found in release/"
+          }
+          gh release view $tag *> $null
+          if ($LASTEXITCODE -ne 0) {
+            gh release create $tag @exeFiles --title $title --notes $notes --latest
+          } else {
+            gh release upload $tag @exeFiles --clobber
+          }
+
+      - name: Upload Windows .exe installers as artifact (uncompressed)
         uses: actions/upload-artifact@v4
         with:
           name: AlgeriePoste-Eval-Windows-x64
           path: |
             release/*.exe
+          compression-level: 0
           if-no-files-found: error
           retention-days: 30
